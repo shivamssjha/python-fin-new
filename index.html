@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time Stock Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Inter', sans-serif; }
+        .price-up { color: #10b981; }
+        .price-down { color: #ef4444; }
+        .card-hover:hover { transform: translateY(-2px); box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); }
+        .pulse { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .chart-container { position: relative; height: 300px; }
+        .ticker-btn.active { background: #3b82f6; color: white; border-color: #3b82f6; }
+        .ticker-btn.active:hover { background: #2563eb; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <!-- Header -->
+        <div class="mb-8">
+            <h1 class="text-3xl font-bold text-gray-900">Real-Time Stock Tracker</h1>
+            <p class="text-gray-600 mt-1">Live market data powered by yfinance</p>
+        </div>
+
+        <!-- Ticker Selector -->
+        <div class="mb-6 flex flex-wrap gap-2">
+            {% for ticker in default_tickers %}
+            <button class="ticker-btn px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
+                    onclick="selectTicker('{{ ticker }}', this)">
+                {{ ticker }}
+            </button>
+            {% endfor %}
+            <div class="flex items-center gap-2 ml-4">
+                <input type="text" id="customTicker" placeholder="Enter ticker (e.g., AAPL)"
+                       class="px-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent w-48">
+                <button onclick="addCustomTicker()"
+                        class="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors">
+                    Add
+                </button>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Selected Stock Detail -->
+            <div class="lg:col-span-2 space-y-6">
+                <!-- Current Price Card -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 card-hover" id="stockDetail">
+                    <div class="flex items-center justify-between mb-4">
+                        <div>
+                            <h2 id="stockTicker" class="text-2xl font-bold text-gray-900">AAPL</h2>
+                            <p id="stockName" class="text-gray-500 text-sm">Apple Inc.</p>
+                        </div>
+                        <div class="text-right">
+                            <span id="marketState" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700">
+                                <span class="w-2 h-2 rounded-full bg-gray-400 mr-1.5"></span>
+                                MARKET CLOSED
+                            </span>
+                            <p id="lastUpdate" class="text-xs text-gray-400 mt-1">Last updated: --</p>
+                        </div>
+                    </div>
+
+                    <div class="border-t border-gray-100 pt-6">
+                        <div class="flex items-baseline justify-between mb-4">
+                            <div>
+                                <span id="currentPrice" class="text-5xl font-bold text-gray-900">--</span>
+                                <span id="currency" class="text-gray-500 ml-2">USD</span>
+                            </div>
+                            <div class="text-right">
+                                <span id="priceChange" class="text-2xl font-semibold">--</span>
+                                <span id="priceChangePct" class="text-xl font-medium ml-2">--</span>
+                            </div>
+                        </div>
+
+                        <!-- Key Metrics Grid -->
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                            <div class="bg-gray-50 rounded-lg p-4">
+                                <p class="text-xs font-medium text-gray-500 uppercase tracking-wider">Prev Close</p>
+                                <p id="prevClose" class="text-lg font-semibold text-gray-900 mt-1">--</p>
+                            </div>
+                            <div class="bg-gray-50 rounded-lg p-4">
+                                <p class="text-xs font-medium text-gray-500 uppercase tracking-wider">Day Range</p>
+                                <p id="dayRange" class="text-lg font-semibold text-gray-900 mt-1">--</p>
+                            </div>
+                            <div class="bg-gray-50 rounded-lg p-4">
+                                <p class="text-xs font-medium text-gray-500 uppercase tracking-wider">52W Range</p>
+                                <p id="yearRange" class="text-lg font-semibold text-gray-900 mt-1">--</p>
+                            </div>
+                            <div class="bg-gray-50 rounded-lg p-4">
+                                <p class="text-xs font-medium text-gray-500 uppercase tracking-wider">Volume</p>
+                                <p id="volume" class="text-lg font-semibold text-gray-900 mt-1">--</p>
+                            </div>
+                            <div class="bg-gray-50 rounded-lg p-4 md:col-span-2">
+                                <p class="text-xs font-medium text-gray-500 uppercase tracking-wider">Market Cap</p>
+                                <p id="marketCap" class="text-lg font-semibold text-gray-900 mt-1">--</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chart -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-lg font-semibold text-gray-900">Intraday Chart</h3>
+                        <div class="flex gap-2">
+                            <button class="period-btn px-3 py-1 text-xs font-medium text-gray-600 bg-gray-100 rounded hover:bg-gray-200 transition-colors active"
+                                    data-period="1d" data-interval="1m" onclick="setPeriod(this)">1D</button>
+                            <button class="period-btn px-3 py-1 text-xs font-medium text-gray-600 bg-gray-100 rounded hover:bg-gray-200 transition-colors"
+                                    data-period="5d" data-interval="5m" onclick="setPeriod(this)">5D</button>
+                            <button class="period-btn px-3 py-1 text-xs font-medium text-gray-600 bg-gray-100 rounded hover:bg-gray-200 transition-colors"
+                                    data-period="1mo" data-interval="1h" onclick="setPeriod(this)">1M</button>
+                            <button class="period-btn px-3 py-1 text-xs font-medium text-gray-600 bg-gray-100 rounded hover:bg-gray-200 transition-colors"
+                                    data-period="3mo" data-interval="1d" onclick="setPeriod(this)">3M</button>
+                            <button class="period-btn px-3 py-1 text-xs font-medium text-gray-600 bg-gray-100 rounded hover:bg-gray-200 transition-colors"
+                                    data-period="1y" data-interval="1d" onclick="setPeriod(this)">1Y</button>
+                        </div>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="priceChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Watchlist Sidebar -->
+            <div class="lg:col-span-1">
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 sticky top-8">
+                    <h3 class="text-lg font-semibold text-gray-900 mb-4">Watchlist</h3>
+                    <div id="watchlist" class="space-y-3">
+                        <!-- Watchlist items populated by JS -->
+                    </div>
+                    <button onclick="refreshAll()"
+                            class="w-full mt-6 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                        </svg>
+                        Refresh All
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // State
+        let currentTicker = 'AAPL';
+        let currentPeriod = '1d';
+        let currentInterval = '1m';
+        let priceChart = null;
+        let updateInterval = null;
+
+        // DOM Elements
+        const elements = {
+            stockTicker: document.getElementById('stockTicker'),
+            stockName: document.getElementById('stockName'),
+            currentPrice: document.getElementById('currentPrice'),
+            currency: document.getElementById('currency'),
+            priceChange: document.getElementById('priceChange'),
+            priceChangePct: document.getElementById('priceChangePct'),
+            prevClose: document.getElementById('prevClose'),
+            dayRange: document.getElementById('dayRange'),
+            yearRange: document.getElementById('yearRange'),
+            volume: document.getElementById('volume'),
+            marketCap: document.getElementById('marketCap'),
+            marketState: document.getElementById('marketState'),
+            lastUpdate: document.getElementById('lastUpdate'),
+        };
+
+        // Company names mapping
+        const companyNames = {
+            'AAPL': 'Apple Inc.',
+            'GOOGL': 'Alphabet Inc.',
+            'MSFT': 'Microsoft Corporation',
+            'TSLA': 'Tesla Inc.',
+            'NVDA': 'NVIDIA Corporation',
+            'AMZN': 'Amazon.com Inc.',
+            'META': 'Meta Platforms Inc.',
+            'NFLX': 'Netflix Inc.',
+        };
+
+        // Format numbers
+        function formatNumber(num) {
+            if (num === null || num === undefined) return '--';
+            if (num >= 1e12) return (num / 1e12).toFixed(2) + 'T';
+            if (num >= 1e9) return (num / 1e9).toFixed(2) + 'B';
+            if (num >= 1e6) return (num / 1e6).toFixed(2) + 'M';
+            if (num >= 1e3) return (num / 1e3).toFixed(2) + 'K';
+            return num.toLocaleString();
+        }
+
+        function formatPrice(price) {
+            if (price === null || price === undefined) return '--';
+            return price.toFixed(2);
+        }
+
+        // Update UI with stock data
+        function updateStockUI(data) {
+            if (data.error) {
+                console.error('Error:', data.error);
+                return;
+            }
+
+            elements.stockTicker.textContent = data.ticker;
+            elements.stockName.textContent = companyNames[data.ticker] || data.ticker;
+            elements.currentPrice.textContent = formatPrice(data.price);
+            elements.currency.textContent = data.currency || 'USD';
+
+            // Price change
+            if (data.change !== null && data.change !== undefined) {
+                const isUp = data.change >= 0;
+                elements.priceChange.textContent = (isUp ? '+' : '') + formatPrice(data.change);
+                elements.priceChangePct.textContent = (isUp ? '+' : '') + data.change_pct.toFixed(2) + '%';
+                elements.priceChange.className = 'text-2xl font-semibold ' + (isUp ? 'price-up' : 'price-down');
+                elements.priceChangePct.className = 'text-xl font-medium ml-2 ' + (isUp ? 'price-up' : 'price-down');
+            } else {
+                elements.priceChange.textContent = '--';
+                elements.priceChangePct.textContent = '--';
+                elements.priceChange.className = 'text-2xl font-semibold text-gray-400';
+                elements.priceChangePct.className = 'text-xl font-medium ml-2 text-gray-400';
+            }
+
+            elements.prevClose.textContent = formatPrice(data.prev_close);
+            elements.dayRange.textContent = `${formatPrice(data.day_low)} - ${formatPrice(data.day_high)}`;
+            elements.yearRange.textContent = `${formatPrice(data.year_low)} - ${formatPrice(data.year_high)}`;
+            elements.volume.textContent = formatNumber(data.volume);
+            elements.marketCap.textContent = '$' + formatNumber(data.market_cap);
+
+            // Market state
+            const stateEl = elements.marketState;
+            const state = data.market_state || 'UNKNOWN';
+            const indicator = stateEl.querySelector('.w-2');
+            if (state === 'REGULAR') {
+                stateEl.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700';
+                indicator.className = 'w-2 h-2 rounded-full bg-green-500 mr-1.5 pulse';
+                stateEl.childNodes[1].textContent = ' MARKET OPEN';
+            } else if (state === 'PRE') {
+                stateEl.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-700';
+                indicator.className = 'w-2 h-2 rounded-full bg-yellow-500 mr-1.5';
+                stateEl.childNodes[1].textContent = ' PRE-MARKET';
+            } else if (state === 'POST') {
+                stateEl.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-700';
+                indicator.className = 'w-2 h-2 rounded-full bg-orange-500 mr-1.5';
+                stateEl.childNodes[1].textContent = ' AFTER HOURS';
+            } else {
+                stateEl.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700';
+                indicator.className = 'w-2 h-2 rounded-full bg-gray-400 mr-1.5';
+                stateEl.childNodes[1].textContent = ' MARKET CLOSED';
+            }
+
+            elements.lastUpdate.textContent = 'Last updated: ' + new Date(data.timestamp).toLocaleTimeString();
+        }
+
+        // Fetch single stock data
+        async function fetchStock(ticker) {
+            try {
+                const response = await fetch(`/api/price/${ticker}`);
+                const data = await response.json();
+                updateStockUI(data);
+                return data;
+            } catch (error) {
+                console.error('Fetch error:', error);
+            }
+        }
+
+        // Fetch batch data for watchlist
+        async function fetchWatchlist(tickers) {
+            try {
+                const response = await fetch(`/api/batch?tickers=${tickers.join(',')}`);
+                const data = await response.json();
+                renderWatchlist(data);
+            } catch (error) {
+                console.error('Batch fetch error:', error);
+            }
+        }
+
+        // Render watchlist
+        function renderWatchlist(data) {
+            const container = document.getElementById('watchlist');
+            container.innerHTML = '';
+
+            Object.entries(data).forEach(([ticker, info]) => {
+                if (info.error) return;
+
+                const isUp = info.change !== null && info.change !== undefined && info.change >= 0;
+                const changeClass = isUp ? 'price-up' : 'price-down';
+                const changeText = info.change !== null ? (isUp ? '+' : '') + formatPrice(info.change) : '--';
+                const changePctText = info.change_pct !== null ? (isUp ? '+' : '') + info.change_pct.toFixed(2) + '%' : '--';
+
+                const div = document.createElement('div');
+                div.className = 'p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer';
+                div.onclick = () => selectTicker(ticker);
+                div.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="font-semibold text-gray-900">${ticker}</p>
+                            <p class="text-xs text-gray-500">${companyNames[ticker] || ''}</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="font-semibold text-gray-900">${formatPrice(info.price)}</p>
+                            <p class="text-xs ${changeClass}">${changeText} (${changePctText})</p>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        // Fetch and render chart
+        async function fetchChart(ticker) {
+            try {
+                const response = await fetch(`/api/history/${ticker}?period=${currentPeriod}&interval=${currentInterval}`);
+                const data = await response.json();
+
+                if (data.error) {
+                    console.error('Chart error:', data.error);
+                    return;
+                }
+
+                renderChart(data.data);
+            } catch (error) {
+                console.error('Chart fetch error:', error);
+            }
+        }
+
+        // Render Chart.js chart
+        function renderChart(chartData) {
+            const ctx = document.getElementById('priceChart').getContext('2d');
+
+            const labels = chartData.map(d => {
+                const date = new Date(d.time);
+                if (currentPeriod === '1d') {
+                    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                } else if (currentPeriod === '5d') {
+                    return date.toLocaleDateString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+                } else {
+                    return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+                }
+            });
+
+            const prices = chartData.map(d => d.close);
+
+            const gradient = ctx.createLinearGradient(0, 0, 0, 300);
+            gradient.addColorStop(0, 'rgba(59, 130, 246, 0.3)');
+            gradient.addColorStop(1, 'rgba(59, 130, 246, 0)');
+
+            if (priceChart) {
+                priceChart.data.labels = labels;
+                priceChart.data.datasets[0].data = prices;
+                priceChart.update('none');
+            } else {
+                priceChart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Price',
+                            data: prices,
+                            borderColor: '#3b82f6',
+                            backgroundColor: gradient,
+                            borderWidth: 2,
+                            fill: true,
+                            tension: 0.3,
+                            pointRadius: 0,
+                            pointHoverRadius: 4,
+                            pointHoverBackgroundColor: '#3b82f6',
+                            pointHoverBorderColor: '#fff',
+                            pointHoverBorderWidth: 2,
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: {
+                            intersect: false,
+                            mode: 'index',
+                        },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                backgroundColor: 'rgba(17, 24, 39, 0.9)',
+                                titleColor: '#fff',
+                                bodyColor: '#fff',
+                                padding: 12,
+                                cornerRadius: 8,
+                                displayColors: false,
+                                callbacks: {
+                                    label: (context) => `$${context.parsed.y.toFixed(2)}`
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                grid: { display: false },
+                                ticks: { maxTicksLimit: 8, color: '#9ca3af', font: { size: 11 } }
+                            },
+                            y: {
+                                grid: { color: '#f3f4f6' },
+                                ticks: { color: '#9ca3af', font: { size: 11 }, callback: (value) => '$' + value.toFixed(2) }
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        // Select ticker
+        function selectTicker(ticker, btn = null) {
+            currentTicker = ticker.toUpperCase();
+
+            // Update button states
+            document.querySelectorAll('.ticker-btn').forEach(b => b.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+            else {
+                const targetBtn = Array.from(document.querySelectorAll('.ticker-btn')).find(b => b.textContent.trim() === currentTicker);
+                if (targetBtn) targetBtn.classList.add('active');
+            }
+
+            fetchStock(currentTicker);
+            fetchChart(currentTicker);
+        }
+
+        // Add custom ticker
+        function addCustomTicker() {
+            const input = document.getElementById('customTicker');
+            const ticker = input.value.trim().toUpperCase();
+            if (!ticker) return;
+
+            input.value = '';
+
+            // Add button if not exists
+            if (!Array.from(document.querySelectorAll('.ticker-btn')).some(b => b.textContent.trim() === ticker)) {
+                const container = document.querySelector('.flex.flex-wrap.gap-2');
+                const btn = document.createElement('button');
+                btn.className = 'ticker-btn px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors';
+                btn.textContent = ticker;
+                btn.onclick = () => selectTicker(ticker, btn);
+                container.insertBefore(btn, container.querySelector('.ml-4'));
+            }
+
+            selectTicker(ticker);
+        }
+
+        // Set chart period
+        function setPeriod(btn) {
+            document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            currentPeriod = btn.dataset.period;
+            currentInterval = btn.dataset.interval;
+            fetchChart(currentTicker);
+        }
+
+        // Refresh all data
+        function refreshAll() {
+            fetchStock(currentTicker);
+            fetchChart(currentTicker);
+            const watchlistTickers = Array.from(document.querySelectorAll('.ticker-btn')).map(b => b.textContent.trim());
+            fetchWatchlist(watchlistTickers);
+        }
+
+        // Auto-refresh
+        function startAutoRefresh() {
+            updateInterval = setInterval(() => {
+                fetchStock(currentTicker);
+                const watchlistTickers = Array.from(document.querySelectorAll('.ticker-btn')).map(b => b.textContent.trim());
+                fetchWatchlist(watchlistTickers);
+            }, 30000); // Every 30 seconds
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            selectTicker('AAPL');
+            const watchlistTickers = Array.from(document.querySelectorAll('.ticker-btn')).map(b => b.textContent.trim());
+            fetchWatchlist(watchlistTickers);
+            startAutoRefresh();
+        });
+
+        // Handle Enter key in custom ticker input
+        document.getElementById('customTicker').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') addCustomTicker();
+        });
+    </script>
+</body>
+</html>
